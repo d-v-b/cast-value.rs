@@ -1,11 +1,10 @@
 name: Conventional Commits
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
 
-permissions:
-  pull-requests: write
+permissions: {}
 
 jobs:
   check:
@@ -14,3 +13,5 @@ jobs:
       - uses: ytanikin/pr-conventional-commits@6ac1cea04190fc076b0e539025501d7e7d241ac1 # 1.4.0
         with:
           task_types: '["feat","fix","docs","test","ci","refactor","perf","chore","revert"]'
+          # Labelling needs write access, which PRs from forks do not get.
+          add_label: 'false'
