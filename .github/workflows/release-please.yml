@@ -1,0 +1,54 @@
+# Keeps a release PR open that bumps the crate versions and CHANGELOG.md from
+# the conventional commits on main. Merging that PR tags the release, creates
+# the GitHub release, and starts CD, which publishes to crates.io and PyPI.
+#
+# If a release was tagged but CD did not start, start it by hand:
+#   gh workflow run cd.yml --ref vX.Y.Z
+name: Release Please
+
+on:
+  push:
+    branches:
+      - main
+
+# Overlapping runs could both try to create the same release, so queue them.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  release-please:
+    # Forks have their own main branch but must not cut releases.
+    if: ${{ github.repository == 'zarr-developers/cast-value.rs' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        id: release
+
+  # GitHub does not start `push` workflows for tags created with GITHUB_TOKEN,
+  # but it does allow explicit dispatches. CD is dispatched rather than called
+  # as a reusable workflow because PyPI trusted publishing requires cd.yml to
+  # be the top-level workflow.
+  start-cd:
+    needs: release-please
+    # `!cancelled()` still publishes a created release if release-please failed
+    # afterwards, while refreshing the next release PR.
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Run CD on the release tag
+        run: gh workflow run cd.yml --repo "${GITHUB_REPOSITORY}" --ref "${TAG_NAME}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
