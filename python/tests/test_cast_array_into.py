@@ -7,7 +7,7 @@ import pytest
 
 from cast_value_rs import cast_array_into
 
-from .conftest import LAYOUT_DTYPE_PATHS, Expect, ExpectFail, layout_arrays
+from .conftest import LAYOUT_DTYPE_PATHS, Expect, ExpectFail, layout_arrays, unaligned
 
 
 def _run_into(case: Expect) -> None:
@@ -119,6 +119,15 @@ CAST_INTO_FAIL_CASES = [
         ),
         exception=ValueError, match="row-major",
         id="column-major-output",
+    ),
+    ExpectFail(
+        input=dict(
+            arr=np.arange(3, dtype=np.float64),
+            out=unaligned(np.zeros(3, dtype=np.int32)),
+            rounding_mode="nearest-even",
+        ),
+        exception=ValueError, match="Output array must be aligned",
+        id="unaligned-output",
     ),
 ]
 

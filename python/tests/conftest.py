@@ -54,6 +54,14 @@ LAYOUT_DTYPE_PATHS = [
 ]
 
 
+def unaligned(arr: np.ndarray) -> np.ndarray:
+    """A C-contiguous, writeable copy of `arr` one byte off its alignment."""
+    buffer = bytearray(1) + arr.tobytes()
+    result = np.frombuffer(buffer, dtype=arr.dtype, offset=1).reshape(arr.shape)
+    assert result.flags.c_contiguous and not result.flags.aligned
+    return result
+
+
 def layout_arrays(dtype: str) -> list[tuple[str, np.ndarray]]:
     """Integer-valued arrays of `dtype` in every memory layout we support.
 
@@ -72,5 +80,8 @@ def layout_arrays(dtype: str) -> list[tuple[str, np.ndarray]]:
         ("negative-stride", grid[::-1]),
         ("sliced-view", grid[:, 1:3]),
         ("zero-dim", np.array(7, dtype=dtype)),
+        ("unaligned", unaligned(grid)),
+        ("unaligned-column-major", unaligned(grid).T),
+        ("unaligned-zero-dim", unaligned(np.array(7, dtype=dtype))),
         ("empty", np.zeros((0, 3), dtype=dtype)),
     ]

@@ -5,7 +5,7 @@ import pytest
 
 from cast_value_rs import cast_array, cast_array_into
 
-from .conftest import ExpectFail
+from .conftest import ExpectFail, unaligned
 
 # ---------------------------------------------------------------------------
 # Invalid arguments
@@ -107,7 +107,7 @@ def test_numpy_dtype_as_target_dtype(target_dtype):
 
 
 # ---------------------------------------------------------------------------
-# Row-major backstop in the private extension module
+# Memory layout backstops in the private extension module
 # ---------------------------------------------------------------------------
 
 
@@ -124,4 +124,16 @@ def test_private_module_rejects_non_row_major():
             rounding_mode="nearest-even",
             out_of_range_mode=None,
             scalar_map_entries=None,
+        )
+
+
+def test_private_module_rejects_unaligned():
+    """Unaligned input to the raw binding is a ValueError, never a panic."""
+    from cast_value_rs._cast_value_rs import cast_array as raw_cast_array
+
+    with pytest.raises(ValueError, match="Input array must be aligned"):
+        raw_cast_array(
+            unaligned(np.arange(4, dtype=np.float64)),
+            target_dtype="uint16",
+            rounding_mode="nearest-even",
         )

@@ -222,7 +222,21 @@ fn array_dtype_key(arr: &Bound<'_, PyUntypedArray>) -> PyResult<&'static str> {
 // Per-path conversion helpers (avoid duplicating the numpy I/O boilerplate)
 // ---------------------------------------------------------------------------
 
-/// Borrow a readonly view of `arr`, requiring row-major (C) memory layout.
+/// Reject `arr` if its buffer is not aligned for its dtype.
+///
+/// Rust references and slices must be aligned, but numpy also allows arrays at
+/// any byte offset (e.g. from `np.frombuffer(..., offset=1)`). `role` names the
+/// array in the error message. Numpy counts zero-size arrays as aligned.
+fn require_aligned(arr: &Bound<'_, PyUntypedArray>, role: &str) -> PyResult<()> {
+    if arr.is_aligned() {
+        return Ok(());
+    }
+    Err(pyo3::exceptions::PyValueError::new_err(format!(
+        "{role} array must be aligned to its item size"
+    )))
+}
+
+/// Borrow a readonly view of `arr`, requiring an aligned, row-major (C) buffer.
 ///
 /// The conversion kernels read the input buffer as a flat slice and write
 /// their results into a freshly allocated row-major output, so the buffer
@@ -235,8 +249,8 @@ fn array_dtype_key(arr: &Bound<'_, PyUntypedArray>) -> PyResult<&'static str> {
 /// stride checks panic on layouts numpy considers legal, such as zero-size
 /// arrays with negative strides. So the binding strictly validates, and the
 /// Python wrapper normalizes arbitrary layouts with
-/// `np.asarray(arr, order="C")` -- numpy's own, authoritative implementation
-/// -- before calling in. For callers of the wrapper this rejection is
+/// `np.require(arr, requirements=["C", "A"])` -- numpy's own, authoritative
+/// implementation -- before calling in. For callers of the wrapper this rejection is
 /// unreachable; it is a backstop for direct users of the private extension
 /// module.
 fn readonly_row_major<'py, T: numpy::Element>(
@@ -249,11 +263,9 @@ fn readonly_row_major<'py, T: numpy::Element>(
             "Input array must be row-major (C-contiguous)",
         ));
     }
+    require_aligned(arr, "Input")?;
     Ok(arr.cast::<PyArrayDyn<T>>()?.readonly())
 }
-
-/// Panic message for `as_slice` on an array `readonly_row_major` accepted.
-const C_CONTIGUOUS_SLICE: &str = "a C-contiguous array's buffer is a valid slice";
 
 /// Conversion settings shared by every `do_*` helper.
 ///
@@ -278,7 +290,7 @@ where
     Dst: CastInt + ExtractFromPy + numpy::Element + 'static,
 {
     let input_arr: PyReadonlyArrayDyn<'_, Src> = readonly_row_major(arr)?;
-    let src_slice = input_arr.as_slice().expect(C_CONTIGUOUS_SLICE);
+    let src_slice = input_arr.as_slice()?;
     let config = FloatToIntConfig {
         map_entries: parse_map_entries::<Src, Dst>(
             opts.map_entries_py,
@@ -318,7 +330,7 @@ where
     Dst: CastInt + ExtractFromPy + numpy::Element,
 {
     let input_arr: PyReadonlyArrayDyn<'_, Src> = readonly_row_major(arr)?;
-    let src_slice = input_arr.as_slice().expect(C_CONTIGUOUS_SLICE);
+    let src_slice = input_arr.as_slice()?;
     let config = IntToIntConfig {
         map_entries: parse_map_entries::<Src, Dst>(
             opts.map_entries_py,
@@ -356,7 +368,7 @@ where
     Dst: CastFloat + ExtractFromPy + numpy::Element + 'static,
 {
     let input_arr: PyReadonlyArrayDyn<'_, Src> = readonly_row_major(arr)?;
-    let src_slice = input_arr.as_slice().expect(C_CONTIGUOUS_SLICE);
+    let src_slice = input_arr.as_slice()?;
     let config = FloatToFloatConfig {
         map_entries: parse_map_entries::<Src, Dst>(
             opts.map_entries_py,
@@ -395,7 +407,7 @@ where
     Dst: CastFloat + ExtractFromPy + numpy::Element,
 {
     let input_arr: PyReadonlyArrayDyn<'_, Src> = readonly_row_major(arr)?;
-    let src_slice = input_arr.as_slice().expect(C_CONTIGUOUS_SLICE);
+    let src_slice = input_arr.as_slice()?;
     let config = IntToFloatConfig {
         map_entries: parse_map_entries::<Src, Dst>(
             opts.map_entries_py,
@@ -438,7 +450,7 @@ where
     Dst: CastInt + ExtractFromPy + numpy::Element + 'static,
 {
     let input_arr: PyReadonlyArrayDyn<'_, Src> = readonly_row_major(arr)?;
-    let src_slice = input_arr.as_slice().expect(C_CONTIGUOUS_SLICE);
+    let src_slice = input_arr.as_slice()?;
     let config = FloatToIntConfig {
         map_entries: parse_map_entries::<Src, Dst>(
             opts.map_entries_py,
@@ -478,7 +490,7 @@ where
     Dst: CastInt + ExtractFromPy + numpy::Element,
 {
     let input_arr: PyReadonlyArrayDyn<'_, Src> = readonly_row_major(arr)?;
-    let src_slice = input_arr.as_slice().expect(C_CONTIGUOUS_SLICE);
+    let src_slice = input_arr.as_slice()?;
     let config = IntToIntConfig {
         map_entries: parse_map_entries::<Src, Dst>(
             opts.map_entries_py,
@@ -517,7 +529,7 @@ where
     Dst: CastFloat + ExtractFromPy + numpy::Element + 'static,
 {
     let input_arr: PyReadonlyArrayDyn<'_, Src> = readonly_row_major(arr)?;
-    let src_slice = input_arr.as_slice().expect(C_CONTIGUOUS_SLICE);
+    let src_slice = input_arr.as_slice()?;
     let config = FloatToFloatConfig {
         map_entries: parse_map_entries::<Src, Dst>(
             opts.map_entries_py,
@@ -557,7 +569,7 @@ where
     Dst: CastFloat + ExtractFromPy + numpy::Element,
 {
     let input_arr: PyReadonlyArrayDyn<'_, Src> = readonly_row_major(arr)?;
-    let src_slice = input_arr.as_slice().expect(C_CONTIGUOUS_SLICE);
+    let src_slice = input_arr.as_slice()?;
     let config = IntToFloatConfig {
         map_entries: parse_map_entries::<Src, Dst>(
             opts.map_entries_py,
@@ -860,8 +872,8 @@ fn cast_array<'py>(
 ///
 /// # Errors
 ///
-/// Returns `PyValueError` for shape mismatch, invalid modes, or conversion
-/// errors. Returns `PyTypeError` for unsupported dtypes.
+/// Returns `PyValueError` for shape mismatch, an unaligned array, invalid
+/// modes, or conversion errors. Returns `PyTypeError` for unsupported dtypes.
 #[pyfunction]
 #[pyo3(signature = (arr, out, *, rounding_mode, out_of_range_mode=None, scalar_map_entries=None))]
 fn cast_array_into<'py>(
@@ -884,6 +896,8 @@ fn cast_array_into<'py>(
             src_shape, dst_shape
         )));
     }
+    // Checked here because the helpers' `as_array_mut` calls do not check it.
+    require_aligned(out, "Output")?;
 
     dispatch_into(
         py,
