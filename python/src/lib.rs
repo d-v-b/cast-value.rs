@@ -249,7 +249,7 @@ fn require_aligned(arr: &Bound<'_, PyUntypedArray>, role: &str) -> PyResult<()> 
 /// stride checks panic on layouts numpy considers legal, such as zero-size
 /// arrays with negative strides. So the binding strictly validates, and the
 /// Python wrapper normalizes arbitrary layouts with
-/// `np.require(arr, requirements=["C", "A"])` -- numpy's own, authoritative
+/// `np.require(arr, requirements=["C", "A", "E"])` -- numpy's own, authoritative
 /// implementation -- before calling in. For callers of the wrapper this rejection is
 /// unreachable; it is a backstop for direct users of the private extension
 /// module.
@@ -896,7 +896,8 @@ fn cast_array_into<'py>(
             src_shape, dst_shape
         )));
     }
-    // Checked here because the helpers' `as_array_mut` calls do not check it.
+    // Checked here because the helpers' `as_array_mut` calls only check it in
+    // debug builds, and there by panicking.
     require_aligned(out, "Output")?;
 
     dispatch_into(

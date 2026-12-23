@@ -70,13 +70,14 @@ def _as_aligned_row_major(arr: npt.NDArray[np.generic]) -> npt.NDArray[np.generi
     The extension module requires aligned, row-major input; ``np.require`` is
     a no-op for arrays that already are, and copies any others (e.g. the
     transposed views the Zarr transpose codec produces, or a buffer read at an
-    odd byte offset). Unlike ``np.ascontiguousarray``, it preserves 0-d shapes.
+    odd byte offset). ``"E"`` converts subclasses to base arrays. Unlike
+    ``np.ascontiguousarray``, this preserves 0-d shapes.
 
     Zero-size arrays pass through unchanged (numpy flags them all
     C-contiguous, whatever their strides); the extension module skips the
     conversion for them.
     """
-    return np.require(arr, requirements=["C", "A"])
+    return np.require(arr, requirements=["C", "A", "E"])
 
 
 def cast_array(

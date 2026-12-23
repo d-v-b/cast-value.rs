@@ -470,6 +470,20 @@ def test_memory_layout(case: Expect):
     case.check(result)
 
 
+def test_subclass_input_is_read_as_base_array():
+    """Overrides on an ndarray subclass do not affect the conversion."""
+
+    class Opaque(np.ndarray):
+        @property
+        def dtype(self):
+            raise AssertionError("subclass override was used")
+
+    arr = np.arange(3, dtype=np.float64).view(Opaque)
+    result = cast_array(arr, target_dtype="uint8", rounding_mode="nearest-even")
+    assert type(result) is np.ndarray
+    assert result.tolist() == [0, 1, 2]
+
+
 def test_memory_layout_clamp():
     """Non-contiguous input through the clamp fast path.
 
